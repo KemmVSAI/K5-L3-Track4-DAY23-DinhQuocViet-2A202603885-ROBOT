@@ -91,3 +91,64 @@ Một chỗ trong số của bạn mà MOTA và IDF1 (hoặc HOTA) kể hai câu
 ## 8. Bonus (không bắt buộc) · Re-ID dài hạn (reid_lookup)
 
 Đã cài `reid_lookup` (27/27 test bao gồm `test_bonus_reid_lookup` qua, không còn skip) và bật qua `reid_memory=90` trong thí nghiệm D — số liệu và kết luận ở mục 6. Cảnh báo của đề ("hai người mặc giống nhau sẽ bị nhận nhầm") được kiểm chứng bằng cờ lookalike trong `diagnose`: chỉ 34/376 sự kiện, tức rủi ro có nhưng nhỏ hơn lợi ích ở cấu hình và ngưỡng này.
+
+---
+
+# Nhánh phụ · AV (giờ cao điểm trên AI20K-AV-SIM)
+
+> Cấu hình chung: `--mssv 2A202603885`; seed tuning [205636, 761147, 524746, 633495], seed eval [915337, 441301, 107674, 480195]. Kết quả `python -m pytest -q tests` (src/av): **24 passed** (7 TODO + bonus ORU). `python verify.py --mssv 2A202603885 --rerun` trong `src/av/`: **0 FAIL · 0 WARN · 16 OK**.
+
+## 2. Bộ lọc · thí nghiệm A
+
+**Dự đoán** (nguyên văn `predictions.A.text`): đoán tối ưu ở σa 2.0–4.0, r_scale 2.0–3.0; NIS trung thực ≈ 2 (phép đo 2 chiều), NIS giảm khi r_scale tăng nhưng HOTA chỉ tối ưu vùng giữa — "NIS và HOTA sẽ không cùng một hướng tối ưu".
+
+- Chọn: **σa 4 · σR×3** (HOTA tuning 0.554, eval 0.547); mặc định σa 1 · σR×1 chỉ 0.384. Cả hai đoán đúng phương hướng: nhiễu thật lớn hơn danh định (Q và R cùng phải nới), và NIS_mean của cấu hình chọn là **0.550** — *underconfident* (bộ lọc thận trọng quá: R nới ×3 trong khi nhiễu thực chỉ lớn hơn danh định ít hơn vậy). Ngưỡng kiểm NIS (TODO 7, `nis_check`): mean > 1.2·dof = overconfident, < 0.8·dof = underconfident; cấu hình mặc định (NIS 2.70, dof 2) là *consistent* nhưng HOTA thấp nhất — trong lab này HOTA chọn vùng R lớn hơn vùng NIS trung thực, đúng như dự đoán "hai chỉ số không cùng một hướng".
+- Cùng tỉ lệ σa/σR (≈1.33): σa 1 · σR×1 không cùng nhóm; lấy ba ô có Q/R tăng dần: σa 2 · σR×2 (NIS 1.18, HOTA 0.538), σa 4 · σR×3 (NIS 0.55, HOTA 0.554), σa 8 · σR×2 (NIS 0.88, HOTA 0.552) — cùng một HOTA ≈ 0.55 nhưng NIS khác ~2×: HOTA chỉ theo tỉ lệ gain, NIS theo giá trị tuyệt đối của R (như nhánh Robot).
+
+## 3. Liên kết · thí nghiệm B
+
+**Dự đoán** (nguyên văn): đoán Mahalanobis hơn Euclid rõ, bậc tăng nhiều nhất từ Mahalanobis; Hungarian ≈ greedy; ByteTrack cứu xe sau xe buýt.
+
+Bảng eval (trung bình 4 seed, từ `results.json` → `B.eval_means`):
+
+| bậc | HOTA eval normal | AssA | IDF1 | IDSW | HOTA eval dense |
+|---|---:|---:|---:|---:|---:|
+| Euclid 2 m · greedy · 1 tầng | 0.518 | 0.532 | 0.586 | 10.50 | 0.479 |
+| Mahalanobis · greedy · 1 tầng | 0.523 | 0.538 | 0.594 | 11.50 | 0.491 |
+| Mahalanobis · Hungarian · 1 tầng | 0.523 | 0.539 | 0.594 | 11.00 | 0.501 |
+| + ByteTrack 2 tầng | 0.547 | 0.545 | 0.628 | 10.50 | 0.560 |
+| Euclid 2 m · Hungarian · 2 tầng | 0.551 | 0.552 | 0.630 | 7.00 | 0.552 |
+
+- **Dự đoán sai**: bậc tăng nhất là **ByteTrack hai tầng** (normal: 0.523 → 0.547, +0.024; IDSW/MOTA cùng tăng — cứu xe sau xe buýt chỉ có vài điểm LiDAR điểm thấp), trong khi Mahalanobis chỉ hơn Euclid +0.005 khi R đã chỉnh đúng (0.518 → 0.523) — sau khi nới R×3, gate Euclid 2 m với RMSE_pos ~0.29 m gần như không còn loại nhầm cặp đúng nữa. Còn đáng chú ý: trên eval, **Euclid 2 tầng (0.551, IDSW 7.0, FP 0.25) còn hơn cả Mahalanobis + ByteTrack** — Mahalanobis với P bị phình (σa 4) đôi khi *rộng hơn* gate Euclid nên nhả FP; ở dense thứ tự cũng vậy (0.560 Mahalanobis+ByteTrack so 0.552 Euclid 2 tầng, chênh trong sai số).
+- Hungarian vs greedy: chênh ≤ 0.001 normal (0.5228 vs 0.5234) — sau gate mỗi track gần như chỉ còn một ứng viên, giống nhánh Robot.
+
+## 4. Vòng đời · thí nghiệm C
+
+**Dự đoán** (nguyên văn): max_age là núm quan trọng nhất (xe buýt dừng 7 s = 70 bước); đoán chọn n_init 3 · max_age 40.
+
+- Chọn: **n_init 1 · max_age 40** — HOTA eval 0.578 so 0.547 của mặc định (n_init 3 · max_age 10); IDSW tăng 10.5 → 26.75 và FP 7.25 → 49.25 (đánh đổi thật: track ma giữ lâu, khi buýt rời đi ghép lại làm nhiễu), nhưng DetA/MOTA tăng mạnh (MOTA 0.584 → 0.623) vì xe sau buýt giữ được ID. Dự đoán đúng về max_age, sai một nửa về n_init: n_init 1 vẫn tốt hơn n_init 3 cả ở max_age 40 (0.578 so 0.547) vì FP của bóng ma chi phí rẻ hơn mất ID của vật thật.
+- `max_age` 3 và 10 luôn thua ở mọi n_init; max_age 40 (4 s) vẫn ngắn hơn 7 s dừng của buýt nhưng đã đủ cho hầu hết quãng che (không phải cả quãng buýt dừng đầy đủ — đây là chỗ ORU trong D bù tiếp).
+
+## 5. Lỗi còn lại · diagnose
+
+`diagnose` (tổng 4 seed tuning, cấu hình sau C — từ `results/diagnose_tuning_events.csv`): **79 sự kiện** — swap_0gap **33** (42%), gap_2_10 **32**, gap_11plus **14**; theo loại vật: **bike 60/79 (76%)**; cờ: after_occlusion 25, pair_bike 13.
+
+- Lỗi chủ đạo là **xe máy** (bike 76%): chúng nhỏ, LiDAR trả ít điểm, điểm tin cậy dao động quanh ngưỡng high/low của ByteTrack nên track chết nhanh (gap 0–1 bước: track tentative mới mở bị xoá ngay rồi mở lại). Ví dụ cụ thể: seed 761147, t = 24.7 s, actor 17 (bike): ID 5 → ID 17, mất 93 bước (9.3 s) — xe máy rời vùng LiDAR rồi quay lại (dòng đầu của nhóm pair_bike trong events CSV).
+- Tracker cần thêm: **hysteresis ngưỡng điểm** (giữ track khi điểm lượn xuống thấp mà vị trí vẫn khớp) và mô hình chuyển động riêng cho xe máy (đổi làn gắt), cộng bộ nhớ danh tính như nhánh Robot.
+
+## 6. Thí nghiệm D (mở)
+
+- Giả thuyết (nguyên văn `predictions.D.text`): bật `oru=True` sẽ giảm IDSW và tăng AssA nhờ sửa trạng thái sau quãng che (25/79 sự kiện có cờ after_occlusion); cảnh báo nội suy thẳng có thể sai với quãng che cong, gap ≥ 2 bước mới kích hoạt.
+- Các lần thử tuning: (1) `oru` = `{oru: true}` — HOTA tuning normal 0.573 (thấp hơn C-chosen 0.578), IDSW 16.25 → 18.5; (2) `oru-ma20` = `{oru: true, max_age: 20}` — normal 0.573, **FP 43.25 → 27.75**, dense 0.601 (cao hơn 0.600). Chọn `oru-ma20` vì ORU đòi track sống sót qua quãng che để có `gap ≥ 2` — hạ max_age từ 40 xuống 20 bớt track ma, cho ORU hoạt động trên đúng quãng che "thật" (≤ 2 s) thay vì cả quãng coasting dài.
+- Thay đổi: `configs/D-oru-ma20.json` = `{"oru": true, "max_age": 20}` (nền là cấu hình C: σa 4, r_scale 3, byte=True, n_init 1).
+
+| | HOTA tuning normal | HOTA tuning dense | HOTA eval normal | HOTA eval dense | IDSW eval normal |
+|---|---:|---:|---:|---:|---:|
+| C-chosen | 0.578 | 0.600 | 0.578 | 0.563 | 26.75 |
+| của mình (`oru-ma20`, nhãn đã `--final`) | 0.573 | 0.601 | 0.575 | 0.571 | 22.25 |
+
+- Kết luận (trung thực): **không cải thiện HOTA** (normal 0.5779 → 0.5750, −0.003), nhưng **IDSW eval normal 26.75 → 22.25 (−17%) và FP 49.25 → 35.25**, dense tăng nhẹ (+0.008 HOTA, IDSW 34.5 → 24.5). Cảnh báo trong giả thuyết đúng một phần: quãng che của xe sau buýt là quãng coasting dài, ORU chỉ tác động từ gap ≥ 2 bước và phép đo ảo nội suy tuyến tính không đúng quỹ đạo cong — nên phần tăng thuộc AssA ở dense (0.557 → 0.576) nhưng AssA normal giảm (0.558 → 0.552). ORU đáng giá ở đây như **công cụ giảm FP/IDSW với max_age ngắn hơn**, không phải tăng HOTA.
+
+## 7. So sánh hai nhánh
+
+Thang B của hai nhánh tăng ở **những bước khác nhau** vì cái làm hỏng liên kết ở mỗi cảnh khác nhau. Nhánh Robot: bậc lớn nhất là **bù chuyển động camera** (+0.075 HOTA, 0.337 → 0.403 eval normal) — camera gắn trên robot quay, cả ảnh trượt ~30 px/khung làm mọi box dự đoán lệch khỏi người thật, gate IoU loại hết cặp đúng; lỗi này AV không có vì LiDAR đo trong hệ world, không phụ thuộc hướng xe. Nhánh AV: bậc lớn nhất là **ByteTrack hai tầng** (+0.024, 0.523 → 0.547) — xe buýt che cả làn 7 s, xe sau buýt chỉ còn vài điểm LiDAR điểm thấp, tầng hai điểm thấp là thứ cứu được; trong khi Robot đã có ByteTrack ở bậc sớm và nó chỉ +0.001 vì người bị che ở sảnh vẫn tạo box đầy đủ (chỉ điểm thấp, không phải box nhỏ dần). Còn Mahalanobis — lợi thế của AV — chỉ +0.005 sau khi R đã nới đúng; còn ngoại hình chỉ giúp Robot (+0.008) và AV không có. Trích số: Robot eval normal bậc "IoU · Hungarian 1 tầng" HOTA 0.328 → "+ ReID + CMC" 0.418; AV eval normal "Mahalanobis · Hungarian 1 tầng" 0.523 → "+ ByteTrack 2 tầng" 0.547.
