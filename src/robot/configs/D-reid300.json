@@ -1,0 +1,5 @@
+{
+  "reid_memory": 300,
+  "reid_dist": 0.15,
+  "output_coast": 2
+}

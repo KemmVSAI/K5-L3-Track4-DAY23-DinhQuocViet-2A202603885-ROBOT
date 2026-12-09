@@ -1,0 +1,14 @@
+time,command,solution_sha,outcome
+2026-12-09T11:24:38+07:00,check,15d85e0b1858,error: UnicodeEncodeError: 'charmap' codec can't encode character '\u01b0' in position 23: character maps to <undefined>
+2026-12-09T11:29:04+07:00,predict A,10e89e364658,ok
+2026-12-09T11:30:34+07:00,A,10e89e364658,ok; lần 1; chọn q 1.2 · r 0.015
+2026-12-09T11:31:07+07:00,predict B,10e89e364658,ok
+2026-12-09T11:34:04+07:00,B,10e89e364658,ok; lần 1; chọn + ReID + CMC
+2026-12-09T11:34:49+07:00,predict C,10e89e364658,ok
+2026-12-09T11:36:26+07:00,C,10e89e364658,ok; lần 1; chọn n_init 1 · max_age 30
+2026-12-09T11:37:31+07:00,diagnose tuning,10e89e364658,ok; cấu hình C
+2026-12-09T11:38:12+07:00,view tuning0,10e89e364658,ok
+2026-12-09T11:38:56+07:00,predict D,10e89e364658,ok
+2026-12-09T11:39:59+07:00,D,10e89e364658,ok; tuning; reid300
+2026-12-09T11:41:17+07:00,D,10e89e364658,ok; tuning; reid90
+2026-12-09T11:42:10+07:00,D --final,10e89e364658,ok; reid90
